@@ -1,8 +1,13 @@
+/* realpath()/PATH_MAX need the POSIX.1-2008 feature set under -std=c17. */
+#define _XOPEN_SOURCE 700
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <errno.h>
+#include <limits.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <netinet/in.h>
 #include <unistd.h>
 #include <pthread.h>
@@ -80,6 +85,209 @@ const char *get_content_type(const char *path) {
     return "application/octet-stream";
 }
 
+/* ------------------------------------------------------------------------- */
+/* Request path handling                                                      */
+/* ------------------------------------------------------------------------- */
+
+#define DOCROOT      "./public"
+#define MAX_URL_PATH 512
+#define DEFAULT_PAGE "index.html"
+
+typedef enum {
+    PATH_OK = 0,
+    PATH_BAD_REQUEST,
+    PATH_FORBIDDEN,
+    PATH_NOT_FOUND
+} path_status;
+
+static int hex_value(char c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+/* Percent-decode src into dst. Rejects malformed escapes and control bytes. */
+static int url_decode(const char *src, char *dst, size_t dst_size)
+{
+    size_t out = 0;
+
+    for (size_t i = 0; src[i] != '\0'; i++) {
+        char c = src[i];
+
+        if (c == '%') {
+            int hi = hex_value(src[i + 1]);
+            int lo = (hi < 0) ? -1 : hex_value(src[i + 2]);
+            if (hi < 0 || lo < 0) return -1;
+            c = (char)((hi << 4) | lo);
+            i += 2;
+        }
+
+        /* NUL, control characters and backslashes do not belong in a URL path. */
+        if (c == '\0' || (unsigned char)c < 0x20 || c == 0x7f || c == '\\') {
+            return -1;
+        }
+        if (out + 1 >= dst_size) return -1;
+        dst[out++] = c;
+    }
+
+    dst[out] = '\0';
+    return 0;
+}
+
+/* Cached canonical docroot, resolved once so it does not depend on the CWD. */
+static char docroot_real[PATH_MAX];
+static pthread_once_t docroot_once = PTHREAD_ONCE_INIT;
+
+static void init_docroot(void)
+{
+    if (realpath(DOCROOT, docroot_real) == NULL) {
+        docroot_real[0] = '\0';
+        perror("realpath " DOCROOT);
+    }
+}
+
+static int has_extension(const char *rel)
+{
+    const char *last_slash = strrchr(rel, '/');
+    const char *base = (last_slash != NULL) ? last_slash + 1 : rel;
+    return strchr(base, '.') != NULL;
+}
+
+/*
+ * Map an absolute URL path to a regular file inside DOCROOT.
+ * The URL is decoded, the query string dropped and the result canonicalized;
+ * anything that escapes the docroot after resolution is rejected.
+ */
+static path_status resolve_request_path(const char *url_path, char *out, size_t out_size)
+{
+    char raw[MAX_URL_PATH];
+    char decoded[MAX_URL_PATH];
+    char candidate[PATH_MAX];
+    char resolved[PATH_MAX];
+
+    /* Split off the query string / fragment before decoding, so %3f stays literal. */
+    size_t raw_len = strcspn(url_path, "?#");
+    if (raw_len == 0 || raw_len >= sizeof(raw)) return PATH_BAD_REQUEST;
+
+    memcpy(raw, url_path, raw_len);
+    raw[raw_len] = '\0';
+
+    if (url_decode(raw, decoded, sizeof(decoded)) != 0) return PATH_BAD_REQUEST;
+    if (decoded[0] != '/') return PATH_BAD_REQUEST;
+
+    const char *rel = decoded + 1;
+    char rel_buf[PATH_MAX];
+    const char *tail;
+    if (*rel == '\0') {
+        tail = DEFAULT_PAGE;
+    } else if (decoded[strlen(decoded) - 1] == '/') {
+        int m = snprintf(rel_buf, sizeof(rel_buf), "%s%s", rel, DEFAULT_PAGE);
+        if (m < 0 || (size_t)m >= sizeof(rel_buf)) return PATH_BAD_REQUEST;
+        tail = rel_buf;
+    } else {
+        tail = rel;
+    }
+
+    int n = snprintf(candidate, sizeof(candidate), "%s/%s%s",
+                     DOCROOT, tail, has_extension(tail) ? "" : ".html");
+    if (n < 0 || (size_t)n >= sizeof(candidate)) return PATH_BAD_REQUEST;
+
+    pthread_once(&docroot_once, init_docroot);
+    if (docroot_real[0] == '\0') return PATH_NOT_FOUND;
+
+    if (realpath(candidate, resolved) == NULL) return PATH_NOT_FOUND;
+
+    /* The canonical path must live inside the canonical docroot. */
+    size_t root_len = strlen(docroot_real);
+    if (strncmp(resolved, docroot_real, root_len) != 0 ||
+        (resolved[root_len] != '\0' && resolved[root_len] != '/')) {
+        return PATH_FORBIDDEN;
+    }
+
+    struct stat st;
+    if (stat(resolved, &st) != 0 || !S_ISREG(st.st_mode)) return PATH_NOT_FOUND;
+
+    n = snprintf(out, out_size, "%s", resolved);
+    if (n < 0 || (size_t)n >= out_size) return PATH_BAD_REQUEST;
+    return PATH_OK;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Responses                                                                  */
+/* ------------------------------------------------------------------------- */
+
+/* SSL_write may accept only part of the buffer, so keep writing. */
+static int ssl_send_all(SSL *ssl, const void *data, size_t len)
+{
+    const char *p = data;
+
+    while (len > 0) {
+        int written = SSL_write(ssl, p, (int)len);
+        if (written <= 0) return -1;
+        p += written;
+        len -= (size_t)written;
+    }
+    return 0;
+}
+
+static void send_status(SSL *ssl, int code, const char *reason, const char *body)
+{
+    char header[512];
+    size_t body_len = strlen(body);
+
+    int n = snprintf(header, sizeof(header),
+                     "HTTP/1.1 %d %s\r\n"
+                     "Content-Type: text/html; charset=utf-8\r\n"
+                     "Content-Length: %zu\r\n"
+                     "Connection: close\r\n"
+                     "\r\n",
+                     code, reason, body_len);
+    if (n < 0 || (size_t)n >= sizeof(header)) return;
+
+    if (ssl_send_all(ssl, header, (size_t)n) == 0) {
+        (void)ssl_send_all(ssl, body, body_len);
+    }
+}
+
+static void serve_file(SSL *ssl, const char *file_path)
+{
+    FILE *file = fopen(file_path, "rb");
+    if (file == NULL) {
+        send_status(ssl, 500, "Internal Server Error", "<h1>Internal Server Error</h1>");
+        return;
+    }
+
+    struct stat st;
+    if (fstat(fileno(file), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < 0) {
+        fclose(file);
+        send_status(ssl, 404, "Not Found", "<h1>Not Found</h1>");
+        return;
+    }
+
+    char header[512];
+    int n = snprintf(header, sizeof(header),
+                     "HTTP/1.1 200 OK\r\n"
+                     "Content-Type: %s\r\n"
+                     "Content-Length: %lld\r\n"
+                     "Connection: close\r\n"
+                     "\r\n",
+                     get_content_type(file_path), (long long)st.st_size);
+    if (n < 0 || (size_t)n >= sizeof(header) || ssl_send_all(ssl, header, (size_t)n) != 0) {
+        fclose(file);
+        return;
+    }
+
+    char body[16384];
+    size_t bytes_read;
+    while ((bytes_read = fread(body, 1, sizeof(body), file)) > 0) {
+        if (ssl_send_all(ssl, body, bytes_read) != 0) break;
+    }
+
+    fclose(file);
+}
+
 void *worker_thread(void *arg) {
     (void)arg;
 
@@ -96,68 +304,27 @@ void *worker_thread(void *arg) {
 
             if (bytes_received > 0) {
                 buffer[bytes_received] = '\0';
-                char method[16];
-                char path[256];
-                sscanf(buffer, "%15s %255s", method, path);
+                char method[16] = {0};
+                char path[256] = {0};
+                (void)sscanf(buffer, "%15s %255s", method, path);
                 printf("Method: %s | Path: %s\n", method, path);
 
-                if (strstr(path, "..") != NULL) {
-                    printf("SECURITY WARNING: Path traversal attempt: %s\n", path);
-                    const char *forbidden =
-                        "HTTP/1.1 403 Forbidden\r\n"
-                        "Content-Type: text/html\r\n"
-                        "Content-Length: 18\r\n"
-                        "\r\n"
-                        "<h1>Forbidden</h1>";
-                    SSL_write(ssl, forbidden, (int)strlen(forbidden));
-                } else {
-                    char file_path[512];
-                    if (strcmp(path, "/") == 0) {
-                        snprintf(file_path, sizeof(file_path), "./public/index.html");
-                    } else if (strchr(path, '.') == NULL) {
-                        snprintf(file_path, sizeof(file_path), "./public%s.html", path);
-                    } else {
-                        snprintf(file_path, sizeof(file_path), "./public%s", path);
-                    }
-
-                    FILE *file = fopen(file_path, "rb");
-                     if (file == NULL && strchr(path, '.') == NULL) {
-                    snprintf(file_path, sizeof(file_path), "./public/index.html");
-                    file = fopen(file_path, "rb");
-                    }
-                     if (file != NULL) {
-                        fseek(file, 0, SEEK_END);
-                        long file_size = ftell(file);
-                        fseek(file, 0, SEEK_SET);
-
-                        char header[256];
-                        int header_len = snprintf(header, sizeof(header),
-                            "HTTP/1.1 200 OK\r\n"
-                            "Content-Type: %s\r\n"
-                            "Content-Length: %ld\r\n"
-                            "\r\n",
-                            get_content_type(file_path),
-                            file_size);
-
-                        if (header_len > 0) {
-                            SSL_write(ssl, header, header_len);
-
-                            char body[4096];
-                            size_t bytes_read;
-                            while ((bytes_read = fread(body, 1, sizeof(body), file)) > 0) {
-                                SSL_write(ssl, body, (int)bytes_read);
-                            }
-                        }
-                        fclose(file);
-                    } else {
-                        const char *response =
-                            "HTTP/1.1 404 Not Found\r\n"
-                            "Content-Type: text/html\r\n"
-                            "Content-Length: 18\r\n"
-                            "\r\n"
-                            "<h1>Not Found</h1>";
-                        SSL_write(ssl, response, (int)strlen(response));
-                    }
+                char file_path[PATH_MAX];
+                switch (resolve_request_path(path, file_path, sizeof(file_path))) {
+                case PATH_OK:
+                    serve_file(ssl, file_path);
+                    break;
+                case PATH_FORBIDDEN:
+                    printf("SECURITY: refusing path outside docroot: %s\n", path);
+                    send_status(ssl, 403, "Forbidden", "<h1>Forbidden</h1>");
+                    break;
+                case PATH_BAD_REQUEST:
+                    send_status(ssl, 400, "Bad Request", "<h1>Bad Request</h1>");
+                    break;
+                case PATH_NOT_FOUND:
+                default:
+                    send_status(ssl, 404, "Not Found", "<h1>Not Found</h1>");
+                    break;
                 }
             }
         }

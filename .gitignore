@@ -1,0 +1,6 @@
+# TLS credentials — never commit
+/key.pem
+/cert.pem
+
+# Build output
+/server
