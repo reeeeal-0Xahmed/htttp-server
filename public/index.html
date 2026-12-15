@@ -1,13 +1,463 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <title>About</title>
-    <link rel="stylesheet" href="/style.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="A dependency-free static frontend for a C17 + OpenSSL multi-threaded HTTPS static file server.">
+  <title>htttp server — C17 · OpenSSL · pthreads</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/output.css?v=20261215">
+  <script src="/app.js" defer></script>
 </head>
-<body>
-    <h1>About This Server</h1>
-    <p>Built from scratch in C on Fedora Linux.</p>
-    <a href="/about">Go to About</a>
+<body class="min-h-screen">
+
+  <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-accent focus:px-4 focus:py-2 focus:font-medium focus:text-ink">
+    Skip to content
+  </a>
+
+  <!-- ============================== Header ============================== -->
+  <header class="sticky top-0 z-40 border-b border-line/80 bg-ink/80 backdrop-blur-md">
+    <div class="shell flex h-16 items-center justify-between gap-4">
+      <a href="/" class="group flex items-center gap-2.5" aria-label="htttp server home">
+        <span class="grid h-8 w-8 place-items-center rounded-lg border border-line bg-panel-2 font-mono text-[11px] font-semibold text-accent transition group-hover:border-accent/50 group-hover:bg-accent/10">
+          &gt;_
+        </span>
+        <span class="font-mono text-sm text-slate-200">
+          htttp<span class="text-accent">://</span>server
+        </span>
+      </a>
+
+      <nav class="hidden items-center gap-1 md:flex" aria-label="Primary">
+        <a class="rounded-lg px-3 py-2 text-sm text-slate-400 transition hover:bg-panel-2 hover:text-slate-100" href="#architecture">Architecture</a>
+        <a class="rounded-lg px-3 py-2 text-sm text-slate-400 transition hover:bg-panel-2 hover:text-slate-100" href="#pipeline">Pipeline</a>
+        <a class="rounded-lg px-3 py-2 text-sm text-slate-400 transition hover:bg-panel-2 hover:text-slate-100" href="#inspector">Inspector</a>
+        <a class="rounded-lg px-3 py-2 text-sm text-slate-400 transition hover:bg-panel-2 hover:text-slate-100" href="/about">About</a>
+      </nav>
+
+      <div class="flex items-center gap-2">
+        <span class="chip chip-accent hidden sm:inline-flex">
+          <span class="h-1.5 w-1.5 rounded-full bg-good"></span>
+          OpenSSL TLS
+        </span>
+        <span class="chip hidden lg:inline-flex">C17</span>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+
+    <!-- =============================== Hero =============================== -->
+    <section class="shell pt-16 pb-20 sm:pt-24">
+      <div class="grid items-start gap-10 lg:grid-cols-[1.15fr_0.85fr]">
+
+        <div class="animate-rise">
+          <div class="mb-6 flex flex-wrap gap-2">
+            <span class="chip chip-accent">static files only</span>
+            <span class="chip">no CDNs</span>
+            <span class="chip">no framework runtime</span>
+          </div>
+
+          <h1 class="text-4xl font-semibold tracking-tight text-slate-50 sm:text-5xl">
+            Static files over TLS,
+            <span class="text-accent">served by a C server you can read.</span>
+          </h1>
+
+          <p class="mt-6 max-w-xl text-base leading-relaxed text-slate-400">
+            This page is delivered by a small HTTPS file server written in C17 and linked
+            against OpenSSL. A fixed pool of POSIX threads pulls accepted sockets from a
+            bounded queue, and every URL is canonicalized before it is allowed near the disk.
+            The UI you are looking at is plain HTML, vanilla JavaScript, and a Tailwind
+            stylesheet compiled into <code class="rounded bg-panel-2 px-1.5 py-0.5 font-mono text-[0.85em] text-slate-200">public/output.css</code>.
+          </p>
+
+          <div class="mt-8 flex flex-wrap items-center gap-3">
+            <a class="btn-primary" href="#inspector">
+              Inspect a request
+              <span aria-hidden="true">&rarr;</span>
+            </a>
+            <a class="btn-ghost" href="/about">Read the design notes</a>
+          </div>
+
+          <dl class="mt-10 grid max-w-lg grid-cols-2 gap-x-8 gap-y-5 border-t border-line pt-6 sm:grid-cols-4">
+            <div>
+              <dt class="stat-label">Language</dt>
+              <dd class="stat-value mt-1">C17</dd>
+            </div>
+            <div>
+              <dt class="stat-label">TLS</dt>
+              <dd class="stat-value mt-1">OpenSSL</dd>
+            </div>
+            <div>
+              <dt class="stat-label">Workers</dt>
+              <dd class="stat-value mt-1">4 threads</dd>
+            </div>
+            <div>
+              <dt class="stat-label">Queue</dt>
+              <dd class="stat-value mt-1">64 bounded</dd>
+            </div>
+          </dl>
+        </div>
+
+        <div class="card animate-rise delay-2">
+          <div class="flex items-center justify-between gap-3">
+            <span class="stat-label">What answers this request</span>
+            <span class="chip chip-accent">
+              <span class="h-1.5 w-1.5 rounded-full bg-good animate-soft-pulse"></span>
+              HTTPS
+            </span>
+          </div>
+
+          <div class="mt-5 divide-y divide-line/70 font-mono text-xs">
+            <div class="flex items-baseline justify-between gap-4 py-2.5">
+              <span class="text-slate-500">listen</span>
+              <span class="text-slate-200">0.0.0.0:8080</span>
+            </div>
+            <div class="flex items-baseline justify-between gap-4 py-2.5">
+              <span class="text-slate-500">protocol</span>
+              <span class="text-slate-200">HTTPS · TLS 1.2 / 1.3</span>
+            </div>
+            <div class="flex items-baseline justify-between gap-4 py-2.5">
+              <span class="text-slate-500">docroot</span>
+              <span class="text-slate-200">./public</span>
+            </div>
+            <div class="flex items-baseline justify-between gap-4 py-2.5">
+              <span class="text-slate-500">credentials</span>
+              <span class="text-slate-200">cert.pem + key.pem</span>
+            </div>
+            <div class="flex items-baseline justify-between gap-4 py-2.5">
+              <span class="text-slate-500">concurrency</span>
+              <span class="text-slate-200">pthread worker pool</span>
+            </div>
+            <div class="flex items-baseline justify-between gap-4 py-2.5">
+              <span class="text-slate-500">connection</span>
+              <span class="text-slate-200">one request, then close</span>
+            </div>
+          </div>
+
+          <p class="mt-5 text-xs leading-relaxed text-slate-500">
+            Values reflect the server source in this repository. Nothing on this page is
+            sampled telemetry.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================== Architecture =========================== -->
+    <section id="architecture" class="shell scroll-mt-24 pb-20">
+      <div class="max-w-2xl">
+        <span class="stat-label">01 — design</span>
+        <h2 class="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">The moving parts</h2>
+        <p class="mt-3 text-sm leading-relaxed text-slate-400">
+          Six decisions carry most of the design. Each one maps to a specific place in
+          <code class="rounded bg-panel-2 px-1.5 py-0.5 font-mono text-[0.85em] text-slate-200">server.c</code>.
+        </p>
+      </div>
+
+      <div class="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+
+        <article class="card card-hover animate-rise delay-1">
+          <div class="flex items-center gap-3">
+            <span class="grid h-9 w-9 place-items-center rounded-lg border border-line bg-panel-2 font-mono text-xs text-accent">c17</span>
+            <h3 class="text-sm font-medium">C17, one translation unit</h3>
+          </div>
+          <p class="mt-3 text-sm leading-relaxed text-slate-400">
+            Compiled with <code class="font-mono text-[0.85em] text-slate-300">-std=c17</code> and
+            strict warnings. The only libraries are libc, POSIX threads, and OpenSSL — no
+            runtime framework, no generated code.
+          </p>
+        </article>
+
+        <article class="card card-hover animate-rise delay-2">
+          <div class="flex items-center gap-3">
+            <span class="grid h-9 w-9 place-items-center rounded-lg border border-line bg-panel-2 font-mono text-xs text-accent">thr</span>
+            <h3 class="text-sm font-medium">Fixed worker pool</h3>
+          </div>
+          <p class="mt-3 text-sm leading-relaxed text-slate-400">
+            Four detached POSIX threads call <code class="font-mono text-[0.85em] text-slate-300">dequeue()</code>
+            in a loop. Each worker handles exactly one connection at a time, so concurrency is
+            explicit and bounded rather than unbounded.
+          </p>
+        </article>
+
+        <article class="card card-hover animate-rise delay-3">
+          <div class="flex items-center gap-3">
+            <span class="grid h-9 w-9 place-items-center rounded-lg border border-line bg-panel-2 font-mono text-xs text-accent">q64</span>
+            <h3 class="text-sm font-medium">Bounded queue with backpressure</h3>
+          </div>
+          <p class="mt-3 text-sm leading-relaxed text-slate-400">
+            Accepted descriptors go into a 64-slot ring buffer guarded by one mutex and two
+            condition variables. Producers wait when the queue is full; consumers wait when it
+            is empty.
+          </p>
+        </article>
+
+        <article class="card card-hover animate-rise delay-1">
+          <div class="flex items-center gap-3">
+            <span class="grid h-9 w-9 place-items-center rounded-lg border border-line bg-panel-2 font-mono text-xs text-accent">tls</span>
+            <h3 class="text-sm font-medium">TLS termination</h3>
+          </div>
+          <p class="mt-3 text-sm leading-relaxed text-slate-400">
+            An <code class="font-mono text-[0.85em] text-slate-300">SSL_CTX</code> loads
+            <code class="font-mono text-[0.85em] text-slate-300">cert.pem</code> and
+            <code class="font-mono text-[0.85em] text-slate-300">key.pem</code>. Each socket gets
+            an <code class="font-mono text-[0.85em] text-slate-300">SSL_accept()</code>; short
+            writes are retried using <code class="font-mono text-[0.85em] text-slate-300">SSL_get_error()</code>.
+          </p>
+        </article>
+
+        <article class="card card-hover animate-rise delay-2">
+          <div class="flex items-center gap-3">
+            <span class="grid h-9 w-9 place-items-center rounded-lg border border-line bg-panel-2 font-mono text-xs text-accent">path</span>
+            <h3 class="text-sm font-medium">Canonical path confinement</h3>
+          </div>
+          <p class="mt-3 text-sm leading-relaxed text-slate-400">
+            The URL is percent-decoded, stripped of query and fragment, then resolved with
+            <code class="font-mono text-[0.85em] text-slate-300">realpath()</code>. The result must
+            sit inside the canonical docroot — symlink escapes and non-regular files are
+            rejected.
+          </p>
+        </article>
+
+        <article class="card card-hover animate-rise delay-3">
+          <div class="flex items-center gap-3">
+            <span class="grid h-9 w-9 place-items-center rounded-lg border border-line bg-panel-2 font-mono text-xs text-accent">acc</span>
+            <h3 class="text-sm font-medium">Accept-loop resilience</h3>
+          </div>
+          <p class="mt-3 text-sm leading-relaxed text-slate-400">
+            <code class="font-mono text-[0.85em] text-slate-300">accept()</code> retries on
+            <code class="font-mono text-[0.85em] text-slate-300">EINTR</code> and
+            <code class="font-mono text-[0.85em] text-slate-300">ECONNABORTED</code>; descriptor
+            exhaustion (<code class="font-mono text-[0.85em] text-slate-300">EMFILE</code> /
+            <code class="font-mono text-[0.85em] text-slate-300">ENFILE</code>) triggers a short
+            backoff instead of killing the process.
+          </p>
+        </article>
+      </div>
+
+      <div class="card mt-4 border-warn/25 bg-warn/[0.04]">
+        <h3 class="flex items-center gap-2 text-sm font-medium text-warn">
+          <span aria-hidden="true">!</span> Deliberate constraints
+        </h3>
+        <ul class="mt-3 grid gap-2 text-sm text-slate-400 sm:grid-cols-2">
+          <li>One request per connection — no keep-alive, no HTTP/2.</li>
+          <li>Blocking sockets with a fixed pool; no per-socket timeouts yet.</li>
+          <li>GET only; other methods receive <span class="font-mono text-slate-300">405</span>.</li>
+          <li>Headers beyond the 4 KB buffer receive <span class="font-mono text-slate-300">431</span>.</li>
+          <li>Self-signed certificate for <span class="font-mono text-slate-300">localhost</span>; trust is manual.</li>
+          <li>No rate limiting, sessions, compression, or log rotation.</li>
+        </ul>
+        <p class="mt-3 text-xs text-slate-500">
+          No throughput or latency benchmark is published here. Any numbers that appear below
+          are measured in your browser for one specific request.
+        </p>
+      </div>
+    </section>
+
+    <!-- ============================= Pipeline ============================= -->
+    <section id="pipeline" class="shell scroll-mt-24 pb-20">
+      <div class="flex flex-wrap items-end justify-between gap-4">
+        <div class="max-w-2xl">
+          <span class="stat-label">02 — request path</span>
+          <h2 class="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">From socket to file</h2>
+          <p class="mt-3 text-sm leading-relaxed text-slate-400">
+            A conceptual view of what happens after your browser opens the connection. The
+            animation is driven locally by the inspector; it is not server telemetry.
+          </p>
+        </div>
+        <button id="motion-toggle" type="button" class="btn-quiet border border-line" aria-pressed="false">
+          Animations: on
+        </button>
+      </div>
+
+      <div class="card mt-8">
+        <div id="pipeline-track" class="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:flex lg:items-stretch">
+
+          <div class="pipe-node is-idle" data-stage="client">
+            <span class="pipe-icon" aria-hidden="true">◍</span>
+            <span class="pipe-name">Client</span>
+            <span class="pipe-sub">fetch()</span>
+          </div>
+          <div class="pipe-link" data-link="client" aria-hidden="true"></div>
+
+          <div class="pipe-node" data-stage="tls">
+            <span class="pipe-icon" aria-hidden="true">⌁</span>
+            <span class="pipe-name">TLS handshake</span>
+            <span class="pipe-sub">SSL_accept</span>
+          </div>
+          <div class="pipe-link" data-link="tls" aria-hidden="true"></div>
+
+          <div class="pipe-node" data-stage="queue">
+            <span class="pipe-icon" aria-hidden="true">▤</span>
+            <span class="pipe-name">Bounded queue</span>
+            <span class="pipe-sub">mutex + cond</span>
+          </div>
+          <div class="pipe-link" data-link="queue" aria-hidden="true"></div>
+
+          <div class="pipe-node" data-stage="worker">
+            <span class="pipe-icon" aria-hidden="true">⚙</span>
+            <span class="pipe-name">Worker thread</span>
+            <span class="pipe-sub">dequeue()</span>
+          </div>
+          <div class="pipe-link" data-link="worker" aria-hidden="true"></div>
+
+          <div class="pipe-node" data-stage="files">
+            <span class="pipe-icon" aria-hidden="true">▢</span>
+            <span class="pipe-name">./public</span>
+            <span class="pipe-sub">realpath()</span>
+          </div>
+          <div class="pipe-link" data-link="files" aria-hidden="true"></div>
+
+          <div class="pipe-node" data-stage="response">
+            <span class="pipe-icon" aria-hidden="true">⏎</span>
+            <span class="pipe-name">Response</span>
+            <span class="pipe-sub">SSL_write</span>
+          </div>
+
+        </div>
+
+        <p class="mt-5 border-t border-line/70 pt-4 font-mono text-[11px] text-slate-500">
+          GET /about → decode → realpath → prefix check → fstat → ssl_send_all → close
+        </p>
+      </div>
+    </section>
+
+    <!-- ============================= Inspector ============================= -->
+    <section id="inspector" class="shell scroll-mt-24 pb-24">
+      <div class="max-w-2xl">
+        <span class="stat-label">03 — inspector</span>
+        <h2 class="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">Ask the server directly</h2>
+        <p class="mt-3 text-sm leading-relaxed text-slate-400">
+          These are real same-origin <code class="font-mono text-[0.85em] text-slate-300">fetch()</code>
+          requests to this HTTPS server. Round-trip time is measured with
+          <code class="font-mono text-[0.85em] text-slate-300">performance.now()</code> in your
+          browser, so it includes network and TLS cost for that one request.
+        </p>
+      </div>
+
+      <div class="mt-8 grid gap-4 lg:grid-cols-2">
+
+        <form id="inspector-form" class="card" novalidate>
+          <label for="request-path" class="stat-label">Request path</label>
+          <div class="mt-2 flex gap-2">
+            <input
+              id="request-path"
+              name="request-path"
+              class="field"
+              type="text"
+              value="/"
+              spellcheck="false"
+              autocapitalize="off"
+              autocomplete="off"
+              placeholder="/about"
+              aria-describedby="path-help">
+            <button type="submit" class="btn-primary shrink-0">
+              Send
+            </button>
+          </div>
+          <p id="path-help" class="mt-2 text-xs text-slate-500">
+            Must start with <code class="font-mono">/</code>. Paths are resolved against
+            <code class="font-mono">./public</code>, so you can only ask for files that exist there.
+          </p>
+
+          <div class="mt-5">
+            <span class="stat-label">Presets</span>
+            <div id="presets" class="mt-2 flex flex-wrap gap-2">
+              <button type="button" class="btn-ghost px-3 py-1.5 font-mono text-[11px]" data-path="/">/</button>
+              <button type="button" class="btn-ghost px-3 py-1.5 font-mono text-[11px]" data-path="/about">/about</button>
+              <button type="button" class="btn-ghost px-3 py-1.5 font-mono text-[11px]" data-path="/output.css">/output.css</button>
+              <button type="button" class="btn-ghost px-3 py-1.5 font-mono text-[11px]" data-path="/app.js">/app.js</button>
+              <button type="button" class="btn-ghost px-3 py-1.5 font-mono text-[11px]" data-path="/missing-page">missing</button>
+              <button type="button" class="btn-ghost px-3 py-1.5 font-mono text-[11px]" data-path="/%2e%2e%2fkey.pem" title="Encoded traversal: canonicalization should refuse it">traversal</button>
+            </div>
+          </div>
+
+          <div class="mt-5 flex items-center justify-between gap-3 border-t border-line/70 pt-4">
+            <button id="replay" type="button" class="btn-quiet border border-line" disabled>
+              ↻ Replay last request
+            </button>
+            <span class="font-mono text-[10px] text-slate-600">GET · same-origin</span>
+          </div>
+        </form>
+
+        <aside class="card animate-fade" aria-live="polite" aria-atomic="true">
+          <div class="flex items-center justify-between gap-3">
+            <span class="stat-label">Result</span>
+            <span id="res-badge" class="chip">idle</span>
+          </div>
+
+          <div class="mt-5 grid gap-4 sm:grid-cols-2">
+            <div>
+              <div class="result-key">Status</div>
+              <div id="res-status" class="result-val text-slate-500">—</div>
+            </div>
+            <div>
+              <div class="result-key">Client RTT</div>
+              <div id="res-rtt" class="result-val text-slate-500">—</div>
+            </div>
+            <div class="sm:col-span-2">
+              <div class="result-key">Content-Type</div>
+              <div id="res-type" class="result-val text-slate-500">—</div>
+            </div>
+            <div class="sm:col-span-2">
+              <div class="result-key">Body size</div>
+              <div id="res-size" class="result-val text-slate-500">—</div>
+            </div>
+            <div class="sm:col-span-2">
+              <div class="result-key">Requested URL</div>
+              <div id="res-url" class="result-val text-slate-500">—</div>
+            </div>
+          </div>
+
+          <div id="inspector-error" class="mt-4 hidden rounded-lg border border-bad/30 bg-bad/10 px-3 py-2 font-mono text-[11px] text-bad" role="alert"></div>
+
+          <p id="res-note" class="mt-4 text-xs leading-relaxed text-slate-500">
+            Send a request to populate this panel. A 4xx here is a real response from the C
+            server, not a simulated failure.
+          </p>
+        </aside>
+      </div>
+
+      <div class="card mt-4">
+        <div class="flex items-center justify-between gap-3">
+          <span class="stat-label">Recent requests</span>
+          <span class="font-mono text-[10px] text-slate-600">in-memory only</span>
+        </div>
+        <div class="mt-2">
+          <div class="log-row border-b border-line/60 pb-1 text-[10px] uppercase tracking-[0.14em] text-slate-600">
+            <span>Status</span>
+            <span>Path</span>
+            <span class="text-right">RTT</span>
+          </div>
+          <ol id="request-log" class="mt-1 space-y-0.5">
+            <li class="px-2 py-2 font-mono text-[11px] text-slate-600" id="log-empty">No requests yet.</li>
+          </ol>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ============================== Footer ============================== -->
+  <footer class="border-t border-line/80 bg-panel/30">
+    <div class="shell flex flex-col gap-6 py-10 sm:flex-row sm:items-center sm:justify-between">
+      <div>
+        <div class="font-mono text-sm text-slate-300">htttp<span class="text-accent">://</span>server</div>
+        <p class="mt-2 max-w-md text-xs leading-relaxed text-slate-500">
+          Static HTML, vanilla JavaScript, and a Tailwind stylesheet compiled into
+          <code class="font-mono">public/output.css</code>. No external CDNs, fonts, or scripts.
+        </p>
+      </div>
+      <nav class="flex flex-wrap gap-x-5 gap-y-2 text-sm text-slate-400" aria-label="Footer">
+        <a class="transition hover:text-slate-100" href="#architecture">Architecture</a>
+        <a class="transition hover:text-slate-100" href="#pipeline">Pipeline</a>
+        <a class="transition hover:text-slate-100" href="#inspector">Inspector</a>
+        <a class="transition hover:text-slate-100" href="/about">About</a>
+      </nav>
+    </div>
+    <div class="shell pb-8 font-mono text-[10px] text-slate-600">
+      Served from ./public by the same C process that terminates TLS.
+    </div>
+  </footer>
+
 </body>
 </html>

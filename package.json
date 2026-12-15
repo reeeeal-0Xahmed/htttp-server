@@ -1,0 +1,15 @@
+{
+  "name": "htttp-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Static frontend for a C17 + OpenSSL multi-threaded HTTPS static file server",
+  "scripts": {
+    "build:css": "tailwindcss -i ./tailwind/input.css -o ./public/output.css --minify",
+    "watch:css": "tailwindcss -i ./tailwind/input.css -o ./public/output.css --watch",
+    "build": "npm run build:css"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.3.5",
+    "tailwindcss": "^4.3.5"
+  }
+}

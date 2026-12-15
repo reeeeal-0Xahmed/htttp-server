@@ -1,0 +1,270 @@
+@import "tailwindcss";
+
+@source "../public/**/*.{html,js}";
+
+/* ------------------------------------------------------------------ */
+/* Design tokens                                                       */
+/* ------------------------------------------------------------------ */
+
+@theme {
+  --color-ink: #05080f;
+  --color-panel: #0a1120;
+  --color-panel-2: #0e1728;
+  --color-line: #1d2a40;
+  --color-accent: #38bdf8;
+  --color-accent-soft: #7dd3fc;
+  --color-good: #34d399;
+  --color-warn: #fbbf24;
+  --color-bad: #f87171;
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    "Liberation Mono", "Courier New", monospace;
+}
+
+/* ------------------------------------------------------------------ */
+/* Base                                                                */
+/* ------------------------------------------------------------------ */
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 5.5rem;
+  }
+
+  body {
+    @apply bg-ink font-sans text-slate-300 antialiased;
+    background-image:
+      radial-gradient(60rem 40rem at 15% -10%, rgb(56 189 248 / 0.10), transparent 60%),
+      radial-gradient(50rem 35rem at 95% 0%, rgb(52 211 153 / 0.06), transparent 55%);
+    background-attachment: fixed;
+  }
+
+  h1, h2, h3 {
+    @apply text-slate-100;
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 3px;
+    border-radius: 4px;
+  }
+
+  ::selection {
+    background: rgb(56 189 248 / 0.28);
+    color: #f8fafc;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Components                                                          */
+/* ------------------------------------------------------------------ */
+
+@layer components {
+  .shell {
+    @apply mx-auto w-full max-w-6xl px-5 sm:px-8;
+  }
+
+  .card {
+    @apply rounded-2xl border border-line bg-panel/70 p-6 shadow-[0_1px_0_0_rgb(255_255_255/0.04)_inset,0_18px_40px_-24px_rgb(0_0_0/0.8)] backdrop-blur-sm;
+  }
+
+  .card-hover {
+    @apply transition duration-300 ease-out hover:-translate-y-0.5 hover:border-accent/40 hover:bg-panel-2/80;
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-2 rounded-full border border-line bg-panel-2/70 px-3 py-1 font-mono text-[11px] tracking-wide text-slate-400;
+  }
+
+  .chip-accent {
+    @apply border-accent/30 bg-accent/10 text-accent-soft;
+  }
+
+  .btn,
+  .btn-primary,
+  .btn-ghost,
+  .btn-quiet {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition duration-200 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-primary {
+    @apply bg-accent text-ink shadow-[0_8px_30px_-12px_rgb(56_189_248/0.8)] hover:bg-accent-soft active:translate-y-px;
+  }
+
+  .btn-ghost {
+    @apply border border-line bg-panel-2/60 text-slate-200 hover:border-slate-500/60 hover:bg-panel-2;
+  }
+
+  .btn-quiet {
+    @apply px-3 py-1.5 font-mono text-[11px] text-slate-400 hover:text-slate-100;
+  }
+
+  .field {
+    @apply w-full rounded-xl border border-line bg-ink/80 px-4 py-3 font-mono text-sm text-slate-100 placeholder:text-slate-600 transition focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20;
+  }
+
+  .kbd {
+    @apply rounded-md border border-line bg-panel-2 px-1.5 py-0.5 font-mono text-[10px] text-slate-400;
+  }
+
+  .stat-label {
+    @apply font-mono text-[10px] uppercase tracking-[0.18em] text-slate-500;
+  }
+
+  .stat-value {
+    @apply font-mono text-sm text-slate-100;
+  }
+
+  /* Request pipeline -------------------------------------------------- */
+
+  .pipe-node {
+    @apply relative flex flex-1 flex-col items-center gap-2 rounded-xl border border-line bg-panel/80 px-3 py-3 text-center transition duration-300 lg:py-4;
+  }
+
+  .pipe-node .pipe-icon {
+    @apply grid h-9 w-9 place-items-center rounded-lg border border-line bg-panel-2 font-mono text-xs text-slate-400 transition duration-300;
+  }
+
+  .pipe-node .pipe-name {
+    @apply text-xs font-medium text-slate-300;
+  }
+
+  .pipe-node .pipe-sub {
+    @apply font-mono text-[10px] text-slate-600;
+  }
+
+  .pipe-node.is-active {
+    @apply border-accent/60 bg-accent/10 shadow-[0_0_0_1px_rgb(56_189_248/0.25),0_0_32px_-8px_rgb(56_189_248/0.5)];
+  }
+
+  .pipe-node.is-active .pipe-icon {
+    @apply border-accent/60 bg-accent/20 text-accent-soft;
+  }
+
+  .pipe-node.is-done {
+    @apply border-good/40 bg-good/5;
+  }
+
+  .pipe-node.is-done .pipe-icon {
+    @apply border-good/50 text-good;
+  }
+
+  .pipe-link {
+    @apply relative hidden h-px flex-none self-center bg-line lg:block;
+    width: 2.25rem;
+  }
+
+  .pipe-link::after {
+    content: "";
+    @apply absolute inset-y-0 -left-1 w-3 bg-accent opacity-0 blur-[2px];
+    animation: pipe-flow 1.6s linear infinite;
+  }
+
+  .pipe-link.is-active::after {
+    @apply opacity-100;
+  }
+
+  /* Inspector --------------------------------------------------------- */
+
+  .result-key {
+    @apply font-mono text-[10px] uppercase tracking-[0.16em] text-slate-500;
+  }
+
+  .result-val {
+    @apply mt-1 break-all font-mono text-sm text-slate-100;
+  }
+
+  .log-row {
+    @apply grid grid-cols-[3.5rem_1fr_5rem] items-center gap-3 rounded-lg border border-transparent px-2 py-1.5 font-mono text-[11px] text-slate-500 transition hover:border-line hover:bg-panel-2/50;
+  }
+
+  .log-status {
+    @apply rounded px-1.5 py-0.5 text-center font-semibold;
+  }
+
+  .log-ok { @apply bg-good/15 text-good; }
+  .log-client { @apply bg-warn/15 text-warn; }
+  .log-bad { @apply bg-bad/15 text-bad; }
+}
+
+/* ------------------------------------------------------------------ */
+/* Motion                                                              */
+/* ------------------------------------------------------------------ */
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(16px); }
+  to   { opacity: 1; transform: none; }
+}
+
+@keyframes fade {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+@keyframes pipe-flow {
+  from { transform: translateX(-0.25rem); opacity: 0; }
+  20%  { opacity: 1; }
+  80%  { opacity: 1; }
+  to   { transform: translateX(2.5rem); opacity: 0; }
+}
+
+@keyframes soft-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(56 189 248 / 0.35); }
+  50%      { box-shadow: 0 0 0 6px rgb(56 189 248 / 0); }
+}
+
+@keyframes blink {
+  0%, 45% { opacity: 1; }
+  55%, 100% { opacity: 0.25; }
+}
+
+@layer utilities {
+  .animate-rise { animation: rise 0.65s cubic-bezier(0.22, 1, 0.36, 1) both; }
+  .animate-fade { animation: fade 0.6s ease both; }
+  .animate-soft-pulse { animation: soft-pulse 2.4s ease-in-out infinite; }
+  .animate-blink { animation: blink 2.4s steps(1) infinite; }
+
+  .delay-1 { animation-delay: 0.08s; }
+  .delay-2 { animation-delay: 0.16s; }
+  .delay-3 { animation-delay: 0.24s; }
+  .delay-4 { animation-delay: 0.32s; }
+  .delay-5 { animation-delay: 0.40s; }
+
+  /* Explicit user toggle: stop all decorative motion. */
+  .motion-off .animate-rise,
+  .motion-off .animate-fade,
+  .motion-off .animate-soft-pulse,
+  .motion-off .animate-blink,
+  .motion-off .pipe-link::after {
+    animation: none !important;
+  }
+
+  .motion-off .pipe-node,
+  .motion-off .card-hover,
+  .motion-off .btn {
+    transition: none !important;
+  }
+}
+
+/* Global reduced-motion fallback. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

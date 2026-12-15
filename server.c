@@ -14,6 +14,7 @@
 #include <arpa/inet.h>
 #include <signal.h>
 #include <openssl/ssl.h>
+#include <time.h>
 #include <openssl/err.h>
 
 #define SERVER_PORT 8080
@@ -26,8 +27,11 @@ int queue_tail = 0;
 int queue_count = 0;
 
 pthread_mutex_t queue_mutex = PTHREAD_MUTEX_INITIALIZER;
-pthread_cond_t  queue_cond  = PTHREAD_COND_INITIALIZER;
+pthread_cond_t  queue_not_empty = PTHREAD_COND_INITIALIZER;
+pthread_cond_t  queue_not_full  = PTHREAD_COND_INITIALIZER;
 SSL_CTX *ssl_ctx = NULL;
+
+
 
 SSL_CTX *create_ssl_context(void) {
     SSL_CTX *ctx = SSL_CTX_new(TLS_server_method());
@@ -44,27 +48,28 @@ SSL_CTX *create_ssl_context(void) {
     return ctx;
 }
 
+
 void enqueue(int client_socket) {
     pthread_mutex_lock(&queue_mutex);
-    if (queue_count < QUEUE_SIZE) {
-        queue[queue_tail] = client_socket;
-        queue_tail = (queue_tail + 1) % QUEUE_SIZE;
-        queue_count++;
-        pthread_cond_signal(&queue_cond);
-    } else {
-        close(client_socket);
+    while (queue_count == QUEUE_SIZE) {
+        pthread_cond_wait(&queue_not_full, &queue_mutex);
     }
+    queue[queue_tail] = client_socket;
+    queue_tail = (queue_tail + 1) % QUEUE_SIZE;
+    queue_count++;
+    pthread_cond_signal(&queue_not_empty);
     pthread_mutex_unlock(&queue_mutex);
 }
 
 int dequeue(void) {
     pthread_mutex_lock(&queue_mutex);
     while (queue_count == 0) {
-        pthread_cond_wait(&queue_cond, &queue_mutex);
+        pthread_cond_wait(&queue_not_empty, &queue_mutex);
     }
     int client_socket = queue[queue_head];
     queue_head = (queue_head + 1) % QUEUE_SIZE;
     queue_count--;
+    pthread_cond_signal(&queue_not_full);
     pthread_mutex_unlock(&queue_mutex);
     return client_socket;
 }
@@ -218,6 +223,7 @@ static path_status resolve_request_path(const char *url_path, char *out, size_t 
 /* Responses                                                                  */
 /* ------------------------------------------------------------------------- */
 
+
 /* SSL_write may accept only part of the buffer, so keep writing. */
 static int ssl_send_all(SSL *ssl, const void *data, size_t len)
 {
@@ -225,11 +231,57 @@ static int ssl_send_all(SSL *ssl, const void *data, size_t len)
 
     while (len > 0) {
         int written = SSL_write(ssl, p, (int)len);
-        if (written <= 0) return -1;
-        p += written;
-        len -= (size_t)written;
+        if (written > 0) {
+            p += written;
+            len -= (size_t)written;
+        } else {
+            int err = SSL_get_error(ssl, written);
+            if (err == SSL_ERROR_WANT_WRITE || err == SSL_ERROR_WANT_READ) {
+                continue;
+            }
+            ERR_print_errors_fp(stderr);
+            return -1;
+        }
     }
     return 0;
+}
+/* Read until end of HTTP headers ("\r\n\r\n") or buffer capacity is reached.
+ * Returns:
+ *   1  -> full headers read
+ *   0  -> EOF before "\r\n\r\n"
+ *  -1  -> SSL error
+ *  -2  -> headers exceeded buffer size (431 / 400)
+ */
+static int read_http_headers(SSL *ssl, char *buf, size_t buf_size, size_t *out_len)
+{
+    size_t total = 0;
+    *out_len = 0;
+
+    while (total + 1 < buf_size) {
+        int n = SSL_read(ssl, buf + total, (int)(buf_size - 1 - total));
+        if (n > 0) {
+            total += (size_t)n;
+            buf[total] = '\0';
+
+            if (strstr(buf, "\r\n\r\n") != NULL) {
+                *out_len = total;
+                return 1;
+            }
+        } else {
+            int err = SSL_get_error(ssl, n);
+            if (err == SSL_ERROR_WANT_READ || err == SSL_ERROR_WANT_WRITE) {
+                continue;
+            }
+            if (err == SSL_ERROR_ZERO_RETURN) {
+                *out_len = total;
+                return 0;
+            }
+            ERR_print_errors_fp(stderr);
+            return -1;
+        }
+    }
+
+    return -2;
 }
 
 static void send_status(SSL *ssl, int code, const char *reason, const char *body)
@@ -291,45 +343,72 @@ static void serve_file(SSL *ssl, const char *file_path)
 void *worker_thread(void *arg) {
     (void)arg;
 
-    for (;;) {
+   for (;;) {
         int client_socket = dequeue();
         SSL *ssl = SSL_new(ssl_ctx);
-        SSL_set_fd(ssl, client_socket);
+        if (ssl == NULL) {
+            ERR_print_errors_fp(stderr);
+            close(client_socket);
+            continue;
+        }
+
+        if (SSL_set_fd(ssl, client_socket) <= 0) {
+            ERR_print_errors_fp(stderr);
+            SSL_free(ssl);
+            close(client_socket);
+            continue;
+        }
 
         if (SSL_accept(ssl) <= 0) {
             ERR_print_errors_fp(stderr);
         } else {
             char buffer[4096];
-            int bytes_received = SSL_read(ssl, buffer, (int)(sizeof(buffer) - 1));
+            size_t header_len = 0;
+            int read_status = read_http_headers(ssl, buffer, sizeof(buffer), &header_len);
 
-            if (bytes_received > 0) {
-                buffer[bytes_received] = '\0';
+            if (read_status == 1 && header_len > 0) {
                 char method[16] = {0};
                 char path[256] = {0};
-                (void)sscanf(buffer, "%15s %255s", method, path);
+                int parsed = sscanf(buffer, "%15s %255s", method, path);
                 printf("Method: %s | Path: %s\n", method, path);
 
-                char file_path[PATH_MAX];
-                switch (resolve_request_path(path, file_path, sizeof(file_path))) {
-                case PATH_OK:
-                    serve_file(ssl, file_path);
-                    break;
-                case PATH_FORBIDDEN:
-                    printf("SECURITY: refusing path outside docroot: %s\n", path);
-                    send_status(ssl, 403, "Forbidden", "<h1>Forbidden</h1>");
-                    break;
-                case PATH_BAD_REQUEST:
+                if (parsed < 2 || method[0] == '\0' || path[0] == '\0') {
                     send_status(ssl, 400, "Bad Request", "<h1>Bad Request</h1>");
-                    break;
-                case PATH_NOT_FOUND:
-                default:
-                    send_status(ssl, 404, "Not Found", "<h1>Not Found</h1>");
-                    break;
+                } else if (strcmp(method, "GET") != 0) {
+                    send_status(ssl, 405, "Method Not Allowed", "<h1>Method Not Allowed</h1>");
+                } else {
+                    char file_path[PATH_MAX];
+                    switch (resolve_request_path(path, file_path, sizeof(file_path))) {
+                    case PATH_OK:
+                        serve_file(ssl, file_path);
+                        break;
+                    case PATH_FORBIDDEN:
+                        printf("SECURITY: refusing path outside docroot: %s\n", path);
+                        send_status(ssl, 403, "Forbidden", "<h1>Forbidden</h1>");
+                        break;
+                    case PATH_BAD_REQUEST:
+                        send_status(ssl, 400, "Bad Request", "<h1>Bad Request</h1>");
+                        break;
+                    case PATH_NOT_FOUND:
+                    default:
+                        send_status(ssl, 404, "Not Found", "<h1>Not Found</h1>");
+                        break;
+                    }
                 }
+            } else if (read_status == -2) {
+                send_status(ssl, 431, "Request Header Fields Too Large",
+                            "<h1>Request Header Fields Too Large</h1>");
             }
         }
 
-        SSL_shutdown(ssl);
+       if (SSL_shutdown(ssl) < 0) {
+            /* Client disconnect during shutdown is common; inspect error if needed. */
+            unsigned long e = ERR_peek_error();
+            if (e != 0) {
+                ERR_print_errors_fp(stderr);
+            }
+        }
+        ERR_clear_error();
         SSL_free(ssl);
         if (close(client_socket) == -1) {
             perror("close client_socket");
@@ -397,15 +476,20 @@ int main(void)
         socklen_t client_len = sizeof(client_addr);
         int client_socket = accept(server_socket, (struct sockaddr *)&client_addr, &client_len);
 
-        if (client_socket == -1) {
-            if (errno == EINTR) {
+       if (client_socket == -1) {
+            if (errno == EINTR || errno == ECONNABORTED) {
+                continue;
+            }
+            if (errno == EMFILE || errno == ENFILE) {
+                perror("accept (fd limit)");
+                struct timespec ts = { .tv_sec = 0, .tv_nsec = 10 * 1000 * 1000L }; /* 10 ms */
+                nanosleep(&ts, NULL);
                 continue;
             }
             perror("accept");
             exit_status = EXIT_FAILURE;
             break;
         }
-
         char client_ip[INET_ADDRSTRLEN] = "unknown";
         inet_ntop(AF_INET, &client_addr.sin_addr, client_ip, sizeof(client_ip));
         printf("Client connected! IP: %s | FD: %d\n", client_ip, client_socket);
