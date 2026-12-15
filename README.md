@@ -9,6 +9,15 @@ need a CDN or a network connection to look right.
 
 It serves files out of `./public` on `https://localhost:8080`. That is the whole product.
 
+## Stress test and overview
+
+![Screen recording: the README and source, the served pages, then an ApacheBench run beside btop](vid/stress-test.gif)
+
+The clip runs about two minutes. It opens on the README and `server.c`, walks through both
+pages, then runs `ab -n 100000 -c 20 https://localhost:8080/` with the server log and `btop`
+alongside. Everything is loopback on one machine, so treat the numbers on screen as a smoke
+test from a single run, not a benchmark.
+
 ---
 
 ## What's in the box
@@ -194,6 +203,8 @@ public/
 
 tailwind/input.css    design tokens, component classes, keyframes
 package.json          build:css / watch:css scripts
+
+vid/stress-test.gif   screen recording used in this README (8 MB, 5 fps)
 ```
 
 ---
@@ -214,8 +225,8 @@ Better to say these out loud than to let you find them at 2 a.m.
   stdout as plain `printf` lines.
 - **Self-signed certificate.** Trust is manual and local. This is not a public deployment
   recipe.
-- **No benchmark numbers anywhere.** If a latency figure appears, it was measured in the
-  browser for one request, and it says so.
+- **No benchmark claims.** The README quotes no throughput or latency figures. Numbers in
+  the screen recording come from one local `ab` run on loopback, not a performance result.
 
 ---
 

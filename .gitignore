@@ -6,3 +6,6 @@
 /server
 node_modules/
 
+# Raw 29 MB screen recording; vid/stress-test.gif is the optimized copy
+/vid/stress test.gif
+
