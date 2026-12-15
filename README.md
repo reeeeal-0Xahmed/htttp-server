@@ -1,4 +1,4 @@
-# htttp server
+# htttps server
 
 A small HTTPS static file server in C17, with a static site that explains how it works.
 
